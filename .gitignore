@@ -1,0 +1,65 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+*.egg
+dist/
+build/
+*.whl
+
+# Virtual environment
+venv/
+env/
+.venv/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+logs/
+*.log
+
+# Test data and results
+tests/test_data/
+tests/test_results/
+test_results/
+
+# Coverage
+.coverage
+htmlcov/
+.coverage.*
+
+# Environment
+.env
+.env.local
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db
+.directory
+
+# Cache
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# Project specific
+data/input/*
+data/output/*
+data/benchmark/*
+!data/input/.gitkeep
+!data/output/.gitkeep
+!data/benchmark/.gitkeep
+=*
