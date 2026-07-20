@@ -1,218 +1,174 @@
 # LLM-driven ETL Parser
 
-Программный прототип парсера неструктурированных данных для ETL-конвейеров с использованием больших языковых моделей (LLM).
+Прототип парсера неструктурированных данных для ETL-конвейеров с использованием больших языковых моделей (LLM). Извлекает структурированные данные (JSON) из документов любых форматов без предварительной настройки схемы.
 
-## Основные возможности
+## Демонстрация работы
 
-- **Извлечение текста** из документов различных форматов:
-  - PDF (текстовые и сканированные, с OCR)
-  - Microsoft Word (DOCX)
-  - Excel (XLSX, XLS)
-  - CSV (с автоопределением разделителя)
-  - Изображения (PNG, JPG, TIFF, BMP) через Tesseract OCR
-  - Текст (TXT, LOG)
+```
+Вход: payment.pdf (528 chars)
+  "Платёжное поручение N 777 Дата: 15.07.2026 Плательщик: АО «Солнечный Берег»..."
 
-- **Семантический парсинг** через LLM:
-  - Локальные модели через Ollama (Llama 3, Qwen 2.5, Mistral)
-  - Облачные модели через OpenAI API (GPT-4o-mini)
-  - Гибридный режим с приоритетом локальных вычислений
+LLM (qwen2.5:0.5b, CPU-only, 7.1s):
+  {
+    "client_name": "Солнечный Берег",
+    "payment_amount": 125000.00,
+    "transaction_date": "2026-07-15"
+  }
 
-- **Строгая валидация** выходных данных:
-  - Проверка типов и форматов через Pydantic
-  - Защита от галлюцинаций через проверку цитат (citation validation)
-  - Автоматические повторные запросы при ошибках
-
-- **Бенчмаркинг**:
-  - Сравнение с классическими парсерами на регулярных выражениях
-  - Замеры точности (Precision/Recall) и времени обработки
-
-## Установка
-
-### Системные зависимости (Fedora)
-
-```bash
-sudo dnf install -y tesseract tesseract-langpack-rus tesseract-langpack-eng poppler-utils
+Валидация: PASSED
+  Name: Солнечный Берег     (found in source)
+  Amount: 125000.00          (found in source)
+  Date: 2026-07-15           (found in source as 15.07.2026)
 ```
 
-### Python окружение
+## Архитектура
 
-```bash
-git clone git@github.com:feronski-bkpk/llm-etl-parser.git
-cd llm-etl-parser
-
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-
-cp .env.example .env
-# Отредактируйте .env, указав нужную модель Ollama
+```
+┌──────────┐    ┌──────────────┐    ┌─────────────┐    ┌──────────┐    ┌──────────┐
+│  Входной │──▶│ Препроцессор │──▶│    LLM      │──▶│ Валидатор│──▶│   JSON   │
+│   файл   │    │   (Extract)  │    │ (Transform) │    │  (Guard) │    │  (Load)  │
+└──────────┘    └──────────────┘    └─────────────┘    └──────────┘    └──────────┘
+                       │                  │                 │               │
+                ┌──────┴───────┐   ┌──────┴───────┐   ┌─────┴─────┐    ┌────┴────┐
+                │ PDF (text)   │   │ Ollama       │   │ Pydantic  │    │ .json   │
+                │ PDF (OCR)    │   │ OpenAI       │   │ Citation  │    │ output/ │
+                │ DOCX         │   │ Qwen 2.5     │   │ Retry     │    └─────────┘
+                │ XLSX/CSV     │   │ Llama 3      │   └───────────┘
+                │ PNG/JPG      │   └──────────────┘
+                │ TXT          │
+                └──────────────┘
 ```
 
-### Ollama (для локальной обработки)
+## Возможности
 
-```bash
-curl -fsSL https://ollama.com/install.sh | sh
-ollama pull qwen2.5:0.5b  # Легкая модель (400 MB)
-# или
-ollama pull llama3         # Тяжелая модель (4.7 GB)
-```
+### Извлечение текста (6 форматов)
+
+| Формат | Метод | Инструмент |
+|--------|------|------------|
+| PDF (текстовый) | Прямое извлечение | pypdf |
+| PDF (скан) | OCR распознавание | pdf2image + Tesseract |
+| DOCX | Параграфы + таблицы | python-docx |
+| XLSX/XLS/CSV | Таблицы как текст | pandas + openpyxl |
+| PNG/JPG/TIFF | OCR распознавание | Tesseract |
+| TXT/LOG | Чтение с автоопределением кодировки | chardet |
+
+### LLM парсинг
+
+- **Локально**: Ollama (Llama 3, Qwen 2.5, Mistral, TinyLlama)
+- **Облако**: OpenAI API (GPT-4o-mini, GPT-4o)
+- **Гибрид**: приоритет локальных моделей, fallback на облако
+- **CPU-only режим**: для систем без GPU (5-10 сек на запрос)
+
+### Валидация и защита
+
+- Pydantic схемы — проверка типов, форматов дат, отрицательных сумм
+- Citation validation — каждое поле проверяется на наличие в исходном тексте
+- Автоматический retry при ошибках валидации
 
 ## Быстрый старт
 
 ```bash
+# Установка системных зависимостей (Fedora)
+sudo dnf install -y tesseract tesseract-langpack-rus tesseract-langpack-eng poppler-utils
+
+# Клонирование и установка
+git clone git@github.com:feronski-bkpk/llm-etl-parser.git
+cd llm-etl-parser
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+
+# Установка Ollama (локальная LLM)
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen2.5:0.5b  # легкая модель, 400 MB
+
+# Настройка
+cp .env.example .env
+
 # Проверка работоспособности
 python scripts/check_all.py
+```
 
-# Тестирование препроцессинга
-python tests/manual_test.py
+## Использование
 
-# Тестирование LLM
-python tests/test_llm_quick.py
+### CLI
 
-# Запуск юнит-тестов
-python -m pytest tests/test_preprocessor.py -v
+```bash
+# Обработка одного файла (полный пайплайн)
+python -m pipeline.cli --input payment.pdf
+
+# Только извлечение текста (без LLM)
+python -m pipeline.cli --input documents/ --no-llm
+
+# Выбор провайдера
+python -m pipeline.cli --input file.pdf --provider openai
+```
+
+### Python API
+
+```python
+from preprocessor import ExtractorManager
+from llm import OllamaClient
+from validator import ValidationPipeline
+from pipeline.json_parser import parse_llm_response
+
+# 1. Извлечение текста
+mgr = ExtractorManager()
+result = mgr.extract_from_file("payment.pdf")
+
+# 2. LLM парсинг
+client = OllamaClient(model_name="qwen2.5:0.5b")
+response = client.generate_sync(
+    prompt=f"Extract JSON from:\n{result.text}",
+    max_tokens=100
+)
+
+# 3. Парсинг и валидация
+data = parse_llm_response(response.content)
+validation = ValidationPipeline().validate(data, result.text)
+
+print(f"Valid: {validation.is_valid}")
+print(f"Data: {validation.data}")
 ```
 
 ## Структура проекта
 
 ```
 llm-etl-parser/
-├── config/                       # Конфигурация приложения
-│   └── settings.py               # Dataclass-конфигурация (LLM, препроцессинг, валидация)
-│
-├── preprocessor/                 # Модуль извлечения текста из файлов
-│   ├── base.py                   # Базовый класс экстрактора
-│   ├── extractor_manager.py      # Менеджер экстракции (автовыбор формата)
-│   ├── txt_extractor.py          # TXT, LOG
-│   ├── pdf_extractor.py          # PDF (текстовые + OCR для сканов)
-│   ├── docx_extractor.py         # DOCX
-│   ├── spreadsheet_extractor.py  # XLSX, XLS, CSV
-│   └── image_extractor.py        # PNG, JPG, TIFF, BMP (OCR)
-│
-├── llm/                          # Интеграция с LLM
-│   ├── base.py                   # Базовый класс LLM клиента
-│   ├── ollama_client.py          # Клиент для Ollama (локальные модели)
-│   ├── openai_client.py          # Клиент для OpenAI API
-│   └── factory.py                # Фабрика клиентов (автовыбор провайдера)
-│
-├── validator/                    # Валидация и схемы данных
-│   └── __init__.py
-│
-├── pipeline/                    # Основной ETL пайплайн
-│   └── __init__.py
-│
-├── benchmarking/                # Бенчмаркинг и сравнение парсеров
-│   └── __init__.py
-│
-├── utils/                       # Вспомогательные утилиты
-│   ├── helpers.py               # Работа с файлами, декораторы
-│   └── logger.py                # Настройка логирования (loguru)
-│
-├── tests/                       # Тесты и генераторы тестовых данных
-│   ├── test_preprocessor.py     # Юнит-тесты препроцессинга
-│   ├── test_preprocessor_extended.py  # Расширенные тесты
-│   ├── test_llm.py              # Тесты LLM (фабрика, Ollama, OpenAI)
-│   ├── test_llm_quick.py        # Быстрый тест LLM
-│   ├── manual_test.py           # Ручное тестирование препроцессинга
-│   └── generate_test_data.py    # Генератор тестовых файлов
-│
-├── scripts/                     # Скрипты обслуживания
-│   └── check_all.py             # Полная проверка работоспособности
-│
-├── data/                        # Данные (не отслеживаются git)
-│   ├── input/                   # Входные файлы
-│   ├── output/                  # Результаты обработки
-│   └── benchmark/               # Данные для бенчмарков
-│
-├── logs/                        # Логи приложения (не отслеживаются)
-│
-├── .env.example                 # Пример конфигурации
-├── .gitignore                   # Игнорируемые файлы
-├── .gitattributes               # Настройки Git
-├── requirements.txt             # Python зависимости
-├── setup.sh                     # Скрипт установки
-└── README.md                    # Этот файл
-```
-
-## Конфигурация
-
-Настройки хранятся в классе `AppConfig` (`config/settings.py`) и переопределяются через переменные окружения (`.env`).
-
-### Основные параметры
-
-| Параметр | Описание | По умолчанию |
-|----------|----------|--------------|
-| `LLM_MODE` | Режим работы LLM | `hybrid` |
-| `OLLAMA_MODEL` | Модель Ollama | `qwen2.5:0.5b` |
-| `OLLAMA_BASE_URL` | URL сервера Ollama | `http://localhost:11434` |
-| `OPENAI_API_KEY` | Ключ OpenAI API | - |
-
-### Пример `.env`
-
-```env
-LLM_MODE=hybrid
-OLLAMA_MODEL=qwen2.5:0.5b
-OLLAMA_BASE_URL=http://localhost:11434
-OPENAI_API_KEY=sk-...
-LOG_LEVEL=INFO
-```
-
-## Использование
-
-### Обработка файлов
-
-```python
-from preprocessor import ExtractorManager
-
-manager = ExtractorManager()
-result = manager.extract_from_file("document.pdf")
-print(result.text)  # Извлеченный текст
-print(result.metadata)  # Метаданные файла
-```
-
-### LLM парсинг
-
-```python
-from llm import LLMFactory
-
-factory = LLMFactory()
-client = factory.get_client()
-
-response = client.generate_sync(
-    prompt="Извлеки данные из текста...",
-    system_prompt="Ты - ETL парсер."
-)
-print(response.content)
-```
-
-### CLI (в разработке)
-
-```bash
-python -m pipeline.cli --input document.pdf
-python -m pipeline.cli --input documents/
+├── config/                       # Конфигурация (dataclass + .env)
+├── preprocessor/                 # Извлечение текста (6 форматов)
+├── llm/                          # LLM клиенты (Ollama, OpenAI) + фабрика
+├── validator/                    # Pydantic схемы + citation checker
+├── pipeline/                     # CLI + полный ETL пайплайн
+├── utils/                        # Логирование, хелперы
+├── tests/                        # 48 тестов
+├── scripts/                      # check_all.py — проверка работоспособности
+├── data/input/  data/output/     # Входные/выходные файлы (gitignore)
+└── logs/                         # Логи (gitignore)
 ```
 
 ## Тестирование
 
 ```bash
-# Все тесты
-python -m pytest tests/ -v
+# Все тесты (48 шт.)
+python -m pytest tests/ -v --ignore=tests/test_llm.py
 
-# Только препроцессинг
-python -m pytest tests/test_preprocessor.py -v
-
-# С отчетом о покрытии
-python -m pytest tests/ --cov=preprocessor --cov-report=html
+# Health check
+python scripts/check_all.py
 ```
+
+## Конфигурация (.env)
+
+| Параметр | Описание | По умолчанию |
+|----------|----------|--------------|
+| `LLM_MODE` | `local_only`, `cloud_only`, `hybrid` | `local_only` |
+| `OLLAMA_MODEL` | Модель Ollama | `qwen2.5:0.5b` |
+| `OLLAMA_BASE_URL` | URL сервера | `http://localhost:11434` |
 
 ## Требования
 
 - Python 3.10+
-- Tesseract OCR (для изображений и сканов PDF)
-- Ollama (для локальной обработки)
-- 2+ GB RAM (для qwen2.5:0.5b)
-- 8+ GB RAM (для llama3 8B)
-
-## Контакты
-
-- GitHub: [@feronski-bkpk](https://github.com/feronski-bkpk)
+- Tesseract OCR (для сканов/изображений)
+- Ollama (локальная LLM)
+- RAM: 2+ GB (qwen2.5:0.5b) / 8+ GB (llama3 8B)
+- Linux/macOS/Windows

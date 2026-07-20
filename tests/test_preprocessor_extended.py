@@ -306,7 +306,7 @@ class TestExtractorManager:
         assert 'total_files' in stats
         assert stats['total_files'] > 0
         assert 'successful' in stats
-        assert 'by_format' in stats
+        assert 'total_chars' in stats
 
     def test_performance(self, extractor_manager, sample_text_file):
         """Тест производительности."""
